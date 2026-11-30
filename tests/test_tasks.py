@@ -1,12 +1,10 @@
+from datetime import UTC, datetime, timedelta
 
 import pytest
-
 from sqlalchemy.orm import Session
 
 from app.core.security import create_access_token
 from app.models.task import Task
-from datetime import datetime, timedelta, timezone
-
 
 TEST_PASSWORD = "SecurePass123!"
 
@@ -791,7 +789,7 @@ def test_filter_tasks_by_status(client, task_environment):
     headers = task_environment["user"]["headers"]
     project_id = task_environment["project"]["id"]
 
-    first = create_test_task(
+    create_test_task(
         client, project_id, headers, "Pending Task"
     )
     second = create_test_task(
@@ -821,7 +819,7 @@ def test_filter_tasks_by_priority(client, task_environment):
     headers = task_environment["user"]["headers"]
     project_id = task_environment["project"]["id"]
 
-    low_task = create_test_task(
+    create_test_task(
         client, project_id, headers, "Low Priority"
     )
     high_task = create_test_task(
@@ -860,7 +858,7 @@ def test_filter_tasks_by_status_and_priority(
     second = create_test_task(
         client, project_id, headers, "Done High"
     )
-    third = create_test_task(
+    create_test_task(
         client, project_id, headers, "Todo Medium"
     )
 
@@ -919,7 +917,7 @@ def test_task_filters_apply_before_pagination(
     headers = task_environment["user"]["headers"]
     project_id = task_environment["project"]["id"]
 
-    first = create_test_task(
+    create_test_task(
         client, project_id, headers, "First Pending"
     )
     completed = create_test_task(
@@ -1377,10 +1375,10 @@ def test_sort_tasks_by_created_at(
         assert january_task is not None
 
         february_task.created_at = datetime(
-            2026, 2, 1, tzinfo=timezone.utc
+            2026, 2, 1, tzinfo=UTC
         )
         january_task.created_at = datetime(
-            2026, 1, 1, tzinfo=timezone.utc
+            2026, 1, 1, tzinfo=UTC
         )
         db.commit()
 
@@ -1934,7 +1932,7 @@ def create_deadline_task(
     update_data = {}
 
     if days_from_now is not None:
-        due_date = datetime.now(timezone.utc) + timedelta(
+        due_date = datetime.now(UTC) + timedelta(
             days=days_from_now
         )
         update_data["due_date"] = due_date.isoformat()

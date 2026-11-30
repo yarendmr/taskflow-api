@@ -6,6 +6,7 @@ from fastapi import (
     Depends,
     HTTPException,
     Query,
+    Response,
     status,
 )
 from sqlalchemy.orm import Session
@@ -26,6 +27,7 @@ from app.schemas.task import (
 )
 from app.services.task_service import (
     ProjectNotFoundError,
+    count_project_tasks,
     create_task,
     delete_project_task,
     get_project_task,
@@ -33,7 +35,6 @@ from app.services.task_service import (
     list_project_tasks,
     update_project_task,
 )
-
 
 router = APIRouter(
     prefix="/api/v1/projects/{project_id}/tasks",
@@ -83,6 +84,7 @@ def create_new_task(
 # 2. LIST, FILTER, SEARCH AND SORT TASKS
 # --------------------------------------------------
 
+
 @router.get(
     "",
     response_model=list[TaskResponse],
@@ -97,6 +99,7 @@ def get_my_project_tasks(
         Session,
         Depends(get_db),
     ],
+    response: Response,
     offset: int = Query(
         default=0,
         ge=0,
@@ -130,8 +133,11 @@ def get_my_project_tasks(
         default=None,
         alias="deadline",
     ),
+    include_total: bool = Query(
+        default=False,
+    ),
 ):
-    """List owned project tasks with filters and sorting."""
+    """List owned tasks with optional filtered total count."""
 
     if search_filter is not None:
         search_filter = search_filter.strip()
@@ -160,6 +166,27 @@ def get_my_project_tasks(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Project not found.",
+        )
+
+    if include_total:
+        total_count = count_project_tasks(
+            db=db,
+            project_id=project_id,
+            owner_id=current_user.id,
+            status_filter=status_filter,
+            priority_filter=priority_filter,
+            search_filter=search_filter,
+            deadline_filter=deadline_filter,
+        )
+
+        if total_count is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Project not found.",
+            )
+
+        response.headers["X-Total-Count"] = str(
+            total_count
         )
 
     return tasks

@@ -2,8 +2,8 @@
 import pytest
 from sqlalchemy.orm import Session
 
-from app.models.project import Project
 from app.core.security import create_access_token
+from app.models.project import Project
 from app.models.task import Task
 
 

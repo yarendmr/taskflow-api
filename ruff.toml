@@ -1,0 +1,8 @@
+
+# Ruff configuration for TaskFlow API
+
+[lint.flake8-bugbear]
+extend-immutable-calls = [
+    "fastapi.Depends",
+    "fastapi.Query",
+]

@@ -12,7 +12,6 @@ from app.core.security import (
 from app.db.session import get_db
 from app.models.user import User
 
-
 oauth2_scheme = OAuth2PasswordBearer(
     tokenUrl="/api/v1/auth/login"
 )

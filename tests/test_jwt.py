@@ -1,5 +1,5 @@
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import jwt
 import pytest
@@ -24,7 +24,7 @@ def test_create_and_decode_access_token():
 
 
 def test_invalid_token_signature():
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     token = jwt.encode(
         {
@@ -42,7 +42,7 @@ def test_invalid_token_signature():
 
 
 def test_expired_access_token():
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     expired_token = jwt.encode(
         {

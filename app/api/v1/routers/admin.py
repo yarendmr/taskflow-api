@@ -23,7 +23,6 @@ from app.services.admin_service import (
     set_user_active_status,
 )
 
-
 router = APIRouter(
     prefix="/api/v1/admin",
     tags=["Administration"],

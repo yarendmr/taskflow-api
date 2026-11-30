@@ -1,4 +1,6 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
 from app.models.task import Task
@@ -13,7 +15,7 @@ from app.schemas.task import (
     TaskUpdate,
 )
 from app.services.project_service import get_user_project
-from sqlalchemy import case, func, select
+
 
 class ProjectNotFoundError(Exception):
     """Raised when a project is missing or inaccessible."""
@@ -53,49 +55,29 @@ def create_task(
     return new_task
 
 
-def list_project_tasks(
-    db: Session,
+def _build_filtered_task_statement(
     project_id: int,
-    owner_id: int,
-    offset: int = 0,
-    limit: int = 20,
-    status_filter: TaskStatus | None = None,
-    priority_filter: TaskPriority | None = None,
-    search_filter: str | None = None,
-    sort_by: TaskSortBy = "id",
-    sort_order: TaskSortOrder = "asc",
-    deadline_filter: TaskDeadlineFilter | None = None,
-) -> list[Task] | None:
-    """List owned project tasks with filtering, search, and sorting."""
+    status_filter: TaskStatus | None,
+    priority_filter: TaskPriority | None,
+    search_filter: str | None,
+    deadline_filter: TaskDeadlineFilter | None,
+):
+    """Build a shared query with all task filters."""
 
-    # Verify project ownership.
-    project = get_user_project(
-        db=db,
-        project_id=project_id,
-        owner_id=owner_id,
-    )
-
-    if project is None:
-        return None
-
-    # Only fetch tasks belonging to this project.
     statement = select(Task).where(
         Task.project_id == project_id
     )
 
-    # Filter by task status.
     if status_filter is not None:
         statement = statement.where(
             Task.status == status_filter
         )
 
-    # Filter by task priority.
     if priority_filter is not None:
         statement = statement.where(
             Task.priority == priority_filter
         )
 
-    # Case-insensitive title search.
     if search_filter is not None:
         statement = statement.where(
             Task.title.icontains(
@@ -104,9 +86,8 @@ def list_project_tasks(
             )
         )
 
-    # Filter tasks by deadline.
     if deadline_filter is not None:
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
 
         if deadline_filter == "overdue":
             statement = statement.where(
@@ -123,12 +104,46 @@ def list_project_tasks(
                 Task.status != "done",
             )
 
-        elif deadline_filter == "no_due_date":
+        else:
             statement = statement.where(
                 Task.due_date.is_(None)
             )
 
-    # Logical priority ordering.
+    return statement
+
+
+def list_project_tasks(
+    db: Session,
+    project_id: int,
+    owner_id: int,
+    offset: int = 0,
+    limit: int = 20,
+    status_filter: TaskStatus | None = None,
+    priority_filter: TaskPriority | None = None,
+    search_filter: str | None = None,
+    sort_by: TaskSortBy = "id",
+    sort_order: TaskSortOrder = "asc",
+    deadline_filter: TaskDeadlineFilter | None = None,
+) -> list[Task] | None:
+    """List owned project tasks with filtering and sorting."""
+
+    project = get_user_project(
+        db=db,
+        project_id=project_id,
+        owner_id=owner_id,
+    )
+
+    if project is None:
+        return None
+
+    statement = _build_filtered_task_statement(
+        project_id=project_id,
+        status_filter=status_filter,
+        priority_filter=priority_filter,
+        search_filter=search_filter,
+        deadline_filter=deadline_filter,
+    )
+
     priority_rank = case(
         (Task.priority == "low", 1),
         (Task.priority == "medium", 2),
@@ -151,12 +166,9 @@ def list_project_tasks(
     else:
         primary_sort = sort_column.asc()
 
-    # Keep tasks without due dates at the end,
-    # regardless of the sorting direction.
     if sort_by == "due_date":
         primary_sort = primary_sort.nulls_last()
 
-    # Stable sorting before pagination.
     statement = (
         statement
         .order_by(primary_sort, Task.id.asc())
@@ -165,6 +177,44 @@ def list_project_tasks(
     )
 
     return list(db.scalars(statement).all())
+
+
+def count_project_tasks(
+    db: Session,
+    project_id: int,
+    owner_id: int,
+    status_filter: TaskStatus | None = None,
+    priority_filter: TaskPriority | None = None,
+    search_filter: str | None = None,
+    deadline_filter: TaskDeadlineFilter | None = None,
+) -> int | None:
+    """Count filtered tasks in an owned project."""
+
+    project = get_user_project(
+        db=db,
+        project_id=project_id,
+        owner_id=owner_id,
+    )
+
+    if project is None:
+        return None
+
+    filtered_statement = _build_filtered_task_statement(
+        project_id=project_id,
+        status_filter=status_filter,
+        priority_filter=priority_filter,
+        search_filter=search_filter,
+        deadline_filter=deadline_filter,
+    )
+
+    count_statement = select(
+        func.count()
+    ).select_from(
+        filtered_statement.subquery()
+    )
+
+    return db.scalar(count_statement) or 0
+
 
 def get_project_task(
     db: Session,

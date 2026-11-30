@@ -6,6 +6,7 @@ from fastapi import (
     Depends,
     HTTPException,
     Query,
+    Response,
     status,
 )
 from sqlalchemy.orm import Session
@@ -15,17 +16,17 @@ from app.db.session import get_db
 from app.models.user import User
 from app.schemas.project import (
     ProjectCreate,
-    ProjectUpdate,
     ProjectResponse,
+    ProjectUpdate,
 )
 from app.services.project_service import (
+    count_user_projects,
     create_project,
+    delete_user_project,
     get_user_project,
     list_user_projects,
     update_user_project,
-    delete_user_project,
 )
-
 
 router = APIRouter(
     prefix="/api/v1/projects",
@@ -58,6 +59,7 @@ def create_new_project(
     )
 
 
+
 @router.get(
     "",
     response_model=list[ProjectResponse],
@@ -71,17 +73,31 @@ def get_my_projects(
         Session,
         Depends(get_db),
     ],
+    response: Response,
     offset: int = Query(default=0, ge=0),
     limit: int = Query(default=20, ge=1, le=100),
+    include_total: bool = Query(default=False),
 ):
-    """List the authenticated user's projects."""
+    """List owned projects with optional total count."""
 
-    return list_user_projects(
+    projects = list_user_projects(
         db=db,
         owner_id=current_user.id,
         offset=offset,
         limit=limit,
     )
+
+    if include_total:
+        total_count = count_user_projects(
+            db=db,
+            owner_id=current_user.id,
+        )
+
+        response.headers["X-Total-Count"] = str(
+            total_count
+        )
+
+    return projects
 
 
 @router.get(

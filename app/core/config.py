@@ -1,3 +1,4 @@
+from typing import Literal
 
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -10,6 +11,11 @@ class Settings(BaseSettings):
         "Kullanıcı, proje ve görev yönetimi için REST API"
     )
     app_version: str = "0.1.0"
+
+    app_env: Literal["development", "production"] = "development"
+
+    # CORS settings
+    cors_origins: list[str] = Field(default_factory=list)
 
     # Database settings
     db_host: str = "localhost"

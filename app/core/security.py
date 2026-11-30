@@ -1,12 +1,11 @@
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import jwt
 from jwt.exceptions import InvalidTokenError
 from pwdlib import PasswordHash
 
 from app.core.config import settings
-
 
 # Password hashing configuration
 password_hasher = PasswordHash.recommended()
@@ -33,7 +32,6 @@ def verify_password(
 
 class InvalidAccessTokenError(Exception):
     """Raised when an access token is invalid or expired."""
-    pass
 
 
 def create_access_token(user_id: int) -> str:
@@ -42,7 +40,7 @@ def create_access_token(user_id: int) -> str:
     if user_id <= 0:
         raise ValueError("User ID must be positive.")
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     expire = now + timedelta(
         minutes=settings.access_token_expire_minutes

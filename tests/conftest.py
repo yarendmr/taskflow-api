@@ -6,9 +6,27 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 import app.models
+from app.api.v1.routers import auth
+from app.core.rate_limiter import SlidingWindowRateLimiter
 from app.db.base import Base
 from app.db.session import get_db
 from app.main import app
+
+
+@pytest.fixture(autouse=True)
+def isolate_login_rate_limiter(monkeypatch):
+    """Give each test a fresh login rate limiter."""
+
+    limiter = SlidingWindowRateLimiter(
+        max_requests=5,
+        window_seconds=60,
+    )
+
+    monkeypatch.setattr(
+        auth,
+        "login_rate_limiter",
+        limiter,
+    )
 
 
 @pytest.fixture

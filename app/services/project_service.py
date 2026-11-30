@@ -1,10 +1,9 @@
 
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models.project import Project
 from app.schemas.project import ProjectCreate, ProjectUpdate
-
-from sqlalchemy import select
 
 
 def create_project(
@@ -44,6 +43,20 @@ def list_user_projects(
     )
 
     return list(db.scalars(statement).all())
+
+
+def count_user_projects(
+    db: Session,
+    owner_id: int,
+) -> int:
+    """Count projects belonging to the authenticated user."""
+
+    statement = (
+        select(func.count(Project.id))
+        .where(Project.owner_id == owner_id)
+    )
+
+    return db.scalar(statement) or 0
 
 
 def get_user_project(

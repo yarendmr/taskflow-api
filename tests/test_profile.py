@@ -1,7 +1,6 @@
 
 import pytest
 
-
 TEST_EMAIL = "profile@example.com"
 TEST_PASSWORD = "SecurePass123!"
 

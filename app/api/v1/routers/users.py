@@ -13,7 +13,6 @@ from app.schemas.user import (
 )
 from app.services.user_service import update_user_profile
 
-
 router = APIRouter(
     prefix="/api/v1/users",
     tags=["Users"],

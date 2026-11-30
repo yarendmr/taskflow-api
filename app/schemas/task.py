@@ -10,7 +10,6 @@ from pydantic import (
     field_validator,
 )
 
-
 TaskStatus = Literal[
     "todo",
     "in_progress",

@@ -1,213 +1,248 @@
 # TaskFlow API
 
-A RESTful backend API for user, project, and task management, built with Python, FastAPI, and PostgreSQL.
+A modular REST API for **user, project, and task management**, built with **Python 3.12, FastAPI, PostgreSQL, and SQLAlchemy 2.0**.
 
-## Overview
+TaskFlow API demonstrates authenticated multi-user data access, ownership-aware CRUD operations, task filtering and analytics, operational observability, security controls, database migrations, containerization, and automated quality checks.
 
-TaskFlow API is a modular backend for organizing projects and tasks. It emphasizes secure authentication and authorization, relational data modeling, maintainable service boundaries, and automated testing.
+> **Project status:** Active development / portfolio project
+> **API version:** `0.1.0`
+> **Latest locally verified test run:** 221 passed; 100% statement and branch coverage (November 30, 2026; one warning). These results are a snapshot, not a guarantee for future changes.
 
-The API currently implements **user registration, JWT authentication, profile management, role-based administrator operations, project CRUD, task CRUD, task filtering and search, configurable task sorting, deadline-aware task retrieval, and project task statistics**. Project and task resources are protected by ownership checks, and deleting a project cascades to its tasks.
+## Contents
 
-**Project status:** In Development
+- [Highlights](#highlights)
+- [Technology Stack](#technology-stack)
+- [Architecture](#architecture)
+- [Getting Started with Docker](#getting-started-with-docker)
+- [Local Development](#local-development)
+- [Environment Configuration](#environment-configuration)
+- [API Reference](#api-reference)
+- [Pagination, Filtering, and Sorting](#pagination-filtering-and-sorting)
+- [Authentication and Security](#authentication-and-security)
+- [Health Checks and Observability](#health-checks-and-observability)
+- [Testing and Code Quality](#testing-and-code-quality)
+- [Continuous Integration](#continuous-integration)
+- [Database Design and Migrations](#database-design-and-migrations)
+- [Project Structure](#project-structure)
+- [Limitations and Roadmap](#limitations-and-roadmap)
+- [License](#license)
 
-**API version:** `0.1.0`
+## Highlights
 
-## Tech Stack
+- **Authentication:** User registration, Argon2 password hashing, OAuth2 password-form login, and HS256 JWT Bearer tokens.
+- **Authorization:** Active-account checks, `user` / `admin` roles, admin-only operations, and ownership isolation for projects and tasks.
+- **Projects:** Create, list, retrieve, update, and delete projects; pagination and optional total-count metadata.
+- **Tasks:** CRUD operations, status/priority filters, escaped case-insensitive title search, deadline filters, deterministic sorting, and pagination.
+- **Analytics:** Project task statistics, including status/priority breakdowns and completion rate.
+- **Database:** PostgreSQL, SQLAlchemy ORM, Alembic migrations, indexed ownership foreign keys, and cascading task deletion.
+- **Operational readiness:** `/health` and database-aware `/ready` endpoints; structured JSON HTTP logs with request IDs and request durations.
+- **Security hardening:** Per-client login rate limiting, safe generic 500 responses, selected security response headers, restricted CORS origins, and development/production configuration.
+- **Developer tooling:** Docker Compose, Ruff, pytest with branch coverage, and a GitHub Actions CI workflow.
 
-### Backend
+## Technology Stack
 
-- Python 3.12
-- FastAPI and Uvicorn
-- Pydantic and Pydantic Settings
-- Pydantic `EmailStr` for email validation
-- `python-multipart` for OAuth2 password-form submissions
+| Area | Technologies |
+| --- | --- |
+| Language and API | Python 3.12, FastAPI, Uvicorn |
+| Validation and settings | Pydantic, Pydantic Settings, `EmailStr` |
+| Database | PostgreSQL, SQLAlchemy 2.0, Psycopg 3, Alembic |
+| Authentication | PyJWT, `pwdlib` (Argon2), OAuth2 password form, `python-multipart` |
+| Testing | pytest, pytest-cov, FastAPI `TestClient` / HTTPX, isolated SQLite, `unittest.mock` |
+| Quality | Ruff |
+| Containers | Docker, Docker Compose |
+| Automation | GitHub Actions |
+| Logging | Python `logging` with a JSON formatter |
 
-### Database
+## Architecture
 
-- PostgreSQL
-- SQLAlchemy 2.0 ORM
-- Psycopg 3
-- Alembic migrations
+The application separates HTTP handling, validation, authorization, business rules, and persistence:
 
-### Authentication and Security
+```text
+HTTP request
+    |
+    v
+FastAPI middleware (request ID, logging, security headers, CORS)
+    |
+    v
+API router --> authentication / authorization dependencies
+    |
+    v
+Pydantic validation --> service layer --> SQLAlchemy session --> PostgreSQL
+    |
+    v
+Validated response (+ relevant HTTP response headers)
+```
 
-- `pwdlib` with Argon2 password hashing
-- PyJWT with HS256-signed access tokens
-- OAuth2 password-form login and Bearer authentication
-- Database-backed active-account and role checks
-- Basic role-based access control (RBAC): `user` and `admin`
-- Environment-based secret configuration
+Most application endpoints are versioned under `/api/v1`. Database sessions are provided using FastAPI dependency injection. Authenticated resource queries are scoped to the current user or an owned project.
 
-### Testing and Quality
+## Getting Started with Docker
 
-- pytest and pytest-cov
-- FastAPI `TestClient` / HTTPX
-- Isolated in-memory SQLite databases for API tests
-- `unittest.mock` for targeted database error and session-lifecycle tests
-- Statement and branch coverage reporting
+**Prerequisites:** Docker Desktop with Docker Compose, and Git. The commands below use **Windows PowerShell** and explicitly call `docker.exe`.
 
-### Planned Tools
+### 1. Clone and configure
 
-- Ruff
-- Docker
-- GitHub Actions
+```powershell
+git clone https://github.com/yarendmr/taskflow-api.git
+cd taskflow-api
+Copy-Item .env.example .env
+```
 
-## Implemented Features
+Edit the local `.env` file and replace the placeholder database password and JWT signing secret. For example:
 
-### API Architecture
+```dotenv
+DB_HOST=localhost
+DB_PORT=5432
+DB_NAME=taskflow_db
+DB_USER=taskflow_user
+DB_PASSWORD=replace_with_a_strong_database_password
+JWT_SECRET_KEY=replace_with_a_secure_random_secret
+ACCESS_TOKEN_EXPIRE_MINUTES=30
+APP_ENV=development
+CORS_ORIGINS=[]
+```
 
-- Modular routing, services, Pydantic schemas, SQLAlchemy models, and database modules
-- Versioned API endpoints under `/api/v1`
-- Root and health-check endpoints
-- Automatic OpenAPI specification and interactive Swagger UI
-- Dependency injection for database access and authentication
+Generate a strong JWT secret locally:
 
-### Database Integration
+```powershell
+python -c "import secrets; print(secrets.token_hex(32))"
+```
 
-- PostgreSQL connection and SQLAlchemy session management
-- `User`, `Project`, and `Task` SQLAlchemy models
-- Alembic-managed schema migrations for users, user profiles/roles, projects, and tasks
-- Foreign key relationships: `projects.owner_id → users.id` and `tasks.project_id → projects.id`
-- Database-enforced `ON DELETE CASCADE` from projects to tasks
-- Indexed owner/project foreign keys
-- Environment-based database configuration
+**Never commit `.env`, access tokens, or real database credentials.** The example above contains placeholders only. The Compose API service overrides `DB_HOST` to `db` and `DB_PORT` to `5432` for inter-container connections; the `DB_*` values for database name, username, and password are also used to configure the PostgreSQL service.
 
-### Registration and Authentication
+### 2. Build and launch
 
-- Registration using validated email and password (8–128 characters)
-- Email normalization and duplicate-email handling (`409 Conflict`)
-- Argon2 password hashing; no plaintext password storage
-- Login with email supplied in the OAuth2 `username` form field
-- Rejection of incorrect credentials and inactive accounts
-- JWT creation and validation (signature, expiration, required claims, access-token type, and user ID)
-- Configurable access-token expiration (default: 30 minutes)
-- Protected current-user endpoint backed by a database lookup
-- API response schemas that exclude passwords and stored password hashes
+```powershell
+docker.exe compose up -d --build
+docker.exe compose ps
+```
 
-### User Profile Management
+Docker Compose starts PostgreSQL with a health check, then starts the API. The API startup command applies migrations with `alembic upgrade head` before launching Uvicorn. The configured API port is bound to **127.0.0.1:8001** on the host.
 
-- `GET /api/v1/users/me` to retrieve the authenticated user's profile
-- `PATCH /api/v1/users/me` to update the optional `full_name` field
-- Name trimming and validation; optional clearing with `null`
-- Rejection of unapproved profile fields such as `role` and `is_active`
-- The user's identity comes from the verified JWT, not a user-supplied ID
+### 3. Verify the services
 
-### Role-Based Authorization and Administration
+```powershell
+curl.exe -i http://127.0.0.1:8001/health
+curl.exe -i http://127.0.0.1:8001/ready
+docker.exe compose logs --tail 30 api
+```
 
-- Basic `user` / `admin` roles; new registrations default to `user`
-- Reusable `get_current_user` and `require_admin` dependencies
-- `401 Unauthorized` for missing, invalid, or expired authentication
-- `403 Forbidden` for authenticated users without admin privileges
-- Admin-only aggregate user statistics
-- Admin-only user listing with pagination (`offset`, `limit`)
-- Admin-only activation/deactivation of non-admin accounts
-- Protection against status changes to admin accounts through the management endpoint
-- Immediate rejection of protected requests from deactivated accounts, including requests carrying previously issued tokens
+Expected healthy responses:
 
-**Admin provisioning:** Public registration does **not** grant admin privileges, and this project does not yet provide an admin-provisioning API or CLI. Admin functionality is currently verified with temporary admin records created inside isolated tests. Do not alter production account roles manually as a substitute for a secure provisioning process.
+```json
+{"status":"healthy"}
+```
 
-### Project Management
+```json
+{"status":"ready"}
+```
 
-- Create, list, retrieve, partially update, and delete projects
-- Every project is owned by its creator (`owner_id` is set server-side)
-- Ownership-aware read, update, and deletion operations
-- Project statuses: `active`, `completed`, `archived`
-- Paginated project listing (`offset`, `limit`)
-- Request validation that prevents clients from setting or changing `owner_id`
-- `404 Not Found` for nonexistent projects and projects owned by another user
+`/ready` returns HTTP `503` if its database query cannot complete successfully. The API may need a short moment after container startup before it responds to requests.
 
-### Task Management
+**Local Docker URLs (development environment):**
 
-- Create, list, retrieve, partially update, and delete tasks within an owned project
-- Task statuses: `todo`, `in_progress`, `done`
-- Task priorities: `low`, `medium`, `high` (default `medium`)
-- Optional descriptions and timezone-aware due dates
-- Paginated task listing within a project (`offset`, `limit`)
-- Validation that prevents task reassignment through unapproved `project_id` fields
-- Ownership checks on every task operation, with both project and task IDs checked
-- Automatic task deletion when the parent project is deleted (`ON DELETE CASCADE`)
+- API: `http://127.0.0.1:8001`
+- Swagger UI: `http://127.0.0.1:8001/docs`
+- OpenAPI: `http://127.0.0.1:8001/openapi.json`
 
-### Advanced Task Listing
+Useful commands:
 
-- Optional task status filter (`status=todo|in_progress|done`)
-- Optional priority filter (`priority=low|medium|high`)
-- Case-insensitive partial title search (`search=...`) with escaped SQL `LIKE` special characters
-- Task sorting by `id`, `created_at`, `title`, and logical `priority` ranking
-- Ascending and descending sort directions (`sort_order=asc|desc`)
-- Deterministic tie-breaking by task ID
-- Combined filtering, searching, sorting, and pagination
-- Query validation and ownership checks on every list request
+```powershell
+docker.exe compose up -d --build api   # Rebuild/restart API after code changes
+docker.exe compose logs -f api        # Follow API output
+docker.exe compose exec api alembic current
+docker.exe compose down               # Stop containers; retain named DB volume
+```
 
-### Project Task Statistics
+> **Data safety:** Do not run `docker.exe compose down -v` unless you intentionally want to delete the Compose-managed PostgreSQL volume and its data.
 
-- Owner-protected `GET /api/v1/projects/{project_id}/tasks/stats` endpoint
-- Task counts by status (`todo`, `in_progress`, `done`)
-- Task counts by priority (`low`, `medium`, `high`)
-- Completion percentage rounded to two decimal places
-- Empty-project support with zero counts and `completion_rate=0.0`
-- Counts computed with one SQL aggregation query after the project ownership check
-- Statistics reflect task creation, updates, and deletion
+## Local Development
 
-### Deadline Filtering and Sorting
+**Prerequisites:** Python 3.12, PostgreSQL, and Git.
 
-- `deadline=overdue`: incomplete tasks with a due date before the current UTC time
-- `deadline=due_soon`: incomplete tasks due between now and the next seven days, inclusive
-- `deadline=no_due_date`: tasks without a due date, including completed tasks
-- Sorting by `due_date` in ascending or descending order
-- Tasks without due dates placed last in both sort directions
-- Deadline filters combinable with status, priority, title search, sorting, and pagination
-- No additional database migration needed: `due_date` already exists in the `tasks` table
+```powershell
+git clone https://github.com/yarendmr/taskflow-api.git
+cd taskflow-api
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+Copy-Item .env.example .env
+```
 
-### Automated Testing
+Create the PostgreSQL database and dedicated database user specified by your `.env`, with sufficient permissions for Alembic migrations. Keep `DB_HOST=localhost` and the appropriate local PostgreSQL port for this mode. Generate and set `JWT_SECRET_KEY` as shown above.
 
-- API smoke tests for root and health-check endpoints
-- Password hashing and verification tests
-- Registration and duplicate-email tests
-- Login tests for valid, invalid, unknown, and inactive accounts
-- JWT signature, expiration, claim, token-type, and invalid-ID tests
-- Protected profile access and profile update validation tests
-- RBAC and administrator operations tests, including pagination and account activation
-- Simulated database integrity-error and rollback tests
-- Database session cleanup tests for normal and exceptional execution paths
-- Project CRUD, pagination, input validation, and cross-user ownership tests
-- Task CRUD, pagination, input validation, and cross-user ownership tests
-- Task/project URL mismatch tests
-- Cascade-deletion test with SQLite foreign key enforcement enabled
-- Combined filtering and sorting tests for status/priority filters, case-insensitive search, literal `%` and `_`, pagination, and access control
-- Task statistics tests for aggregation accuracy, completion percentages, empty projects, and authorization
-- Deadline tests for overdue/upcoming/undated tasks, completed-task exclusions, date ordering, null-last behavior, and cross-project isolation
+Apply migrations, then start the development server:
 
-## API Endpoints
+```powershell
+python -m alembic upgrade head
+python -m alembic current
+python -m uvicorn app.main:app --reload
+```
 
-| Method | Endpoint | Description | Access |
-|--------|----------|-------------|--------|
-| `GET` | `/` | Root endpoint | Public |
-| `GET` | `/health` | Health check | Public |
-| `POST` | `/api/v1/auth/register` | Register a user | Public |
-| `POST` | `/api/v1/auth/login` | Log in and obtain JWT | Public |
-| `GET` | `/api/v1/users/me` | Get current profile | Authenticated |
-| `PATCH` | `/api/v1/users/me` | Update current user's name | Authenticated |
-| `GET` | `/api/v1/admin/stats` | User counts | Admin |
-| `GET` | `/api/v1/admin/users` | Paginated user list | Admin |
-| `PATCH` | `/api/v1/admin/users/{user_id}/status` | Activate/deactivate a non-admin user | Admin |
+The local development server defaults to `http://127.0.0.1:8000`. Swagger UI and OpenAPI are available at `/docs` and `/openapi.json` when `APP_ENV=development`.
+
+The `--reload` flag is for development only. Running the local Uvicorn server and Docker simultaneously is possible because they use different host ports (8000 and 8001), provided both are configured correctly.
+
+## Environment Configuration
+
+Pydantic Settings reads environment variables and the local `.env` file.
+
+| Variable | Purpose | Default / note |
+| --- | --- | --- |
+| `DB_HOST` | PostgreSQL hostname | `localhost`; overridden with `db` for Docker API |
+| `DB_PORT` | PostgreSQL port | `5432` |
+| `DB_NAME` | Database name | `taskflow_db` |
+| `DB_USER` | Database username | `taskflow_user` |
+| `DB_PASSWORD` | Database password | **Required; secret** |
+| `JWT_SECRET_KEY` | HS256 JWT signing secret | **Required; secret** |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | JWT expiry | `30` (allowed: 1–1440) |
+| `APP_ENV` | Environment | `development` or `production`; default `development` |
+| `CORS_ORIGINS` | Browser origin allowlist | Empty list by default; JSON array in `.env` |
+
+Example for a future frontend:
+
+```dotenv
+CORS_ORIGINS='["http://localhost:5173"]'
+```
+
+Do not add arbitrary sites or use a wildcard origin unless it is justified by the deployment design. CORS controls browser cross-origin access; it **does not replace authentication or authorization**.
+
+When `APP_ENV=production`, FastAPI is configured with `debug=False`, and `/docs`, `/redoc`, and `/openapi.json` are disabled. This alone does **not** make the deployment production-ready: TLS, reverse-proxy configuration, secret management, and operational security still require attention.
+
+## API Reference
+
+The following endpoints use JSON request/response bodies unless otherwise noted. Paths containing `{project_id}`, `{task_id}`, or `{user_id}` require real resource identifiers.
+
+| Method | Endpoint | Purpose | Access |
+| --- | --- | --- | --- |
+| `GET` | `/` | Root / API information | Public |
+| `GET` | `/health` | Application liveness | Public |
+| `GET` | `/ready` | Database readiness | Public |
+| `POST` | `/api/v1/auth/register` | Register an account | Public |
+| `POST` | `/api/v1/auth/login` | Get a JWT access token | Public; rate limited |
+| `GET` | `/api/v1/users/me` | Current user profile | Authenticated |
+| `PATCH` | `/api/v1/users/me` | Update profile name | Authenticated |
+| `GET` | `/api/v1/admin/stats` | User statistics | Admin |
+| `GET` | `/api/v1/admin/users` | List users (paginated) | Admin |
+| `PATCH` | `/api/v1/admin/users/{user_id}/status` | Activate/deactivate non-admin user | Admin |
 | `POST` | `/api/v1/projects` | Create a project | Authenticated |
 | `GET` | `/api/v1/projects` | List owned projects | Authenticated |
-| `GET` | `/api/v1/projects/{project_id}` | Get an owned project | Owner |
-| `PATCH` | `/api/v1/projects/{project_id}` | Update an owned project | Owner |
-| `DELETE` | `/api/v1/projects/{project_id}` | Delete an owned project | Owner |
-| `POST` | `/api/v1/projects/{project_id}/tasks` | Create a task in an owned project | Project owner |
-| `GET` | `/api/v1/projects/{project_id}/tasks` | List, filter, search, and sort tasks | Project owner |
-| `GET` | `/api/v1/projects/{project_id}/tasks/stats` | Get project task counts and completion rate | Project owner |
-| `GET` | `/api/v1/projects/{project_id}/tasks/{task_id}` | Get a project task | Project owner |
-| `PATCH` | `/api/v1/projects/{project_id}/tasks/{task_id}` | Update a project task | Project owner |
-| `DELETE` | `/api/v1/projects/{project_id}/tasks/{task_id}` | Delete a project task | Project owner |
-| `GET` | `/docs` | Swagger UI | Public |
-| `GET` | `/openapi.json` | OpenAPI schema | Public |
+| `GET` | `/api/v1/projects/{project_id}` | Retrieve a project | Owner |
+| `PATCH` | `/api/v1/projects/{project_id}` | Update a project | Owner |
+| `DELETE` | `/api/v1/projects/{project_id}` | Delete a project | Owner |
+| `POST` | `/api/v1/projects/{project_id}/tasks` | Create a task | Project owner |
+| `GET` | `/api/v1/projects/{project_id}/tasks` | List/filter/sort tasks | Project owner |
+| `GET` | `/api/v1/projects/{project_id}/tasks/stats` | Task statistics | Project owner |
+| `GET` | `/api/v1/projects/{project_id}/tasks/{task_id}` | Retrieve a task | Project owner |
+| `PATCH` | `/api/v1/projects/{project_id}/tasks/{task_id}` | Update a task | Project owner |
+| `DELETE` | `/api/v1/projects/{project_id}/tasks/{task_id}` | Delete a task | Project owner |
+| `GET` | `/docs`, `/redoc`, `/openapi.json` | Interactive docs / schema | Development only |
 
-### 1. Register a User
+### Register
 
-**Request:** `POST /api/v1/auth/register`
-**Content type:** `application/json`
+```http
+POST /api/v1/auth/register
+Content-Type: application/json
+```
 
 ```json
 {
@@ -216,32 +251,16 @@ The API currently implements **user registration, JWT authentication, profile ma
 }
 ```
 
-**Example response — `201 Created`:**
+Registration returns `201 Created` with a `UserResponse` (including ID, email, optional full name, role, activation state, and timestamp), **never** the password or password hash. Invalid input returns `422`; duplicate email addresses return `409`. Passwords must satisfy the configured schema (8–128 characters). Public registrations are assigned the `user` role.
 
-```json
-{
-  "id": 1,
-  "email": "testuser@example.com",
-  "full_name": null,
-  "role": "user",
-  "is_active": true,
-  "created_at": "2026-11-22T12:00:00Z"
-}
+### Log in
+
+```http
+POST /api/v1/auth/login
+Content-Type: application/x-www-form-urlencoded
 ```
 
-The ID and timestamp are illustrative. Duplicate email addresses return `409 Conflict`; invalid input returns `422`. Neither passwords nor password hashes appear in the response. New users cannot choose their own roles through registration.
-
-### 2. Log In
-
-**Request:** `POST /api/v1/auth/login`
-**Content type:** `application/x-www-form-urlencoded`
-
-Form fields:
-
-- `username`: the user's registered email address
-- `password`: the user's password
-
-**Example response — `200 OK`:**
+The form fields are `username` (registered email address) and `password`. On success:
 
 ```json
 {
@@ -250,81 +269,22 @@ Form fields:
 }
 ```
 
-Unknown accounts, incorrect passwords, and inactive accounts return `401 Unauthorized` with a generic credential error. The access token's default lifetime is 30 minutes, controlled by `ACCESS_TOKEN_EXPIRE_MINUTES`.
+Incorrect credentials or inactive accounts return `401 Unauthorized`. The login endpoint is limited to **five requests per client IP in a rolling 60-second window**; exceeding the limit returns `429 Too Many Requests` and a `Retry-After` response header. Both successful and failed login attempts count toward the limit.
 
-### 3. View the Current Profile
+### Use a protected endpoint
 
 ```http
 GET /api/v1/users/me
 Authorization: Bearer <signed-jwt-access-token>
 ```
 
-The response uses the `UserResponse` schema and contains `id`, `email`, `full_name`, `role`, `is_active`, and `created_at`.
+The current user's ID is derived from the validated JWT and verified against the database. An inactive user is denied even if they hold an otherwise valid, unexpired token.
 
-### 4. Update the Current Profile
-
-```http
-PATCH /api/v1/users/me
-Authorization: Bearer <signed-jwt-access-token>
-Content-Type: application/json
-```
-
-```json
-{
-  "full_name": "Deniz Yılmaz"
-}
-```
-
-The endpoint returns the updated user profile (`200 OK`). Sending `{"full_name": null}` removes the name; sending `{}` preserves the current value. Attempts to modify `role`, `is_active`, or other unapproved fields return `422`.
-
-### 5. Administrator Statistics
-
-```http
-GET /api/v1/admin/stats
-Authorization: Bearer <admin-access-token>
-```
-
-Example response (illustrative values):
-
-```json
-{
-  "total_users": 5,
-  "active_users": 4
-}
-```
-
-### 6. List Users (Admin Only)
-
-```http
-GET /api/v1/admin/users?offset=0&limit=20
-Authorization: Bearer <admin-access-token>
-```
-
-Returns an array of `UserResponse` records. Pagination defaults to `offset=0`, `limit=20`, with a maximum limit of `100`. Password hashes are excluded from the response.
-
-### 7. Change Account Status (Admin Only)
-
-```http
-PATCH /api/v1/admin/users/2/status
-Authorization: Bearer <admin-access-token>
-Content-Type: application/json
-```
-
-```json
-{
-  "is_active": false
-}
-```
-
-Returns the updated `UserResponse` on success (`200 OK`). Use `true` to reactivate a non-admin user. Missing users return `404`; attempts to change admin accounts through this endpoint return `403`; malformed data returns `422`.
-
-### 8. Create and Manage Projects
-
-Create a project:
+### Create a project
 
 ```http
 POST /api/v1/projects
-Authorization: Bearer <access-token>
+Authorization: Bearer <signed-jwt-access-token>
 Content-Type: application/json
 ```
 
@@ -335,50 +295,13 @@ Content-Type: application/json
 }
 ```
 
-**Example response — `201 Created`** (IDs and timestamps are illustrative):
+Projects have statuses `active`, `completed`, and `archived`; the default is `active`. The API derives `owner_id` from the authenticated user. Project updates use `PATCH` and may change only allowed fields. Deleting a project returns `204 No Content` and removes its related tasks via database cascade.
 
-```json
-{
-  "id": 1,
-  "name": "TaskFlow Backend",
-  "description": "Implement backend features and tests",
-  "status": "active",
-  "owner_id": 1,
-  "created_at": "2026-11-24T12:00:00Z"
-}
-```
-
-`owner_id` is derived from the authenticated user and cannot be supplied or updated through the API.
-
-Additional project operations:
-
-```http
-GET /api/v1/projects?offset=0&limit=20
-GET /api/v1/projects/1
-PATCH /api/v1/projects/1
-DELETE /api/v1/projects/1
-```
-
-For project updates, only the provided allowed fields are changed. Example:
-
-```json
-{
-  "name": "TaskFlow API",
-  "status": "completed"
-}
-```
-
-`name` is required when creating a project (1–150 characters after trimming). `description` is optional (maximum 2,000 characters). Allowed statuses are `active`, `completed`, and `archived`. The update schema rejects explicit `null` for `name` and `status`; `description` may be cleared with `null`.
-
-Project lists include **only the authenticated user's projects**, ordered by ID. Pagination uses `offset >= 0` and `1 <= limit <= 100` (defaults: 0 and 20). Updates return `200 OK`, successful deletions return `204 No Content`, invalid input returns `422`, and missing or unowned projects return `404`.
-
-### 9. Create and Manage Project Tasks
-
-Create a task inside an owned project:
+### Create a task
 
 ```http
 POST /api/v1/projects/1/tasks
-Authorization: Bearer <access-token>
+Authorization: Bearer <signed-jwt-access-token>
 Content-Type: application/json
 ```
 
@@ -391,102 +314,16 @@ Content-Type: application/json
 }
 ```
 
-**Example response — `201 Created`:**
+Task statuses are `todo`, `in_progress`, and `done` (default `todo`); priorities are `low`, `medium`, and `high` (default `medium`). Dates must include timezone information when supplied. Task updates use `PATCH`; the `project_id` is controlled by the URL, not by mutable request-body data.
 
-```json
-{
-  "id": 1,
-  "project_id": 1,
-  "title": "Write JWT tests",
-  "description": "Add coverage for security edge cases",
-  "status": "todo",
-  "priority": "high",
-  "due_date": "2026-12-15T15:00:00Z",
-  "created_at": "2026-11-24T12:00:00Z"
-}
-```
-
-Timestamp formatting depends on the database and serializer; the values above are illustrative.
-
-Additional task operations:
-
-```http
-GET /api/v1/projects/1/tasks?offset=0&limit=20
-GET /api/v1/projects/1/tasks/1
-PATCH /api/v1/projects/1/tasks/1
-DELETE /api/v1/projects/1/tasks/1
-```
-
-Example partial update:
-
-```json
-{
-  "status": "in_progress",
-  "priority": "high"
-}
-```
-
-Tasks start with status `todo` and priority `medium` unless another allowed priority is provided. Allowed statuses are `todo`, `in_progress`, and `done`. Allowed priorities are `low`, `medium`, and `high`. `title` is required on creation (1–150 characters after trimming); `description` is optional (up to 2,000 characters). Due dates, when set, require a timezone offset or `Z`.
-
-Updates accept only allowed task fields. Explicit `null` is rejected for `title`, `status`, and `priority`; `description` and `due_date` can be cleared with `null`. The project is selected from the URL, not a client-controlled JSON `project_id`.
-
-Task lists are scoped to the selected, owned project and ordered by ID by default. Pagination defaults to `offset=0`, `limit=20`, with `limit` constrained to 1–100. Invalid data returns `422`, absent tokens return `401`, and a task or project the user cannot access returns `404`. Successful task deletion returns `204 No Content`.
-
-#### Task Listing: Filters, Search, Sorting, and Pagination
-
-All options are query parameters on the existing task-listing endpoint:
-
-```http
-GET /api/v1/projects/1/tasks?status=todo&priority=high&search=jwt&sort_by=due_date&sort_order=asc&limit=10&offset=0
-Authorization: Bearer <access-token>
-```
-
-| Parameter | Allowed values / constraints | Default | Description |
-|-----------|------------------------------|---------|-------------|
-| `status` | `todo`, `in_progress`, `done` | No filter | Filter by task status |
-| `priority` | `low`, `medium`, `high` | No filter | Filter by task priority |
-| `search` | Non-empty text, 1–100 characters, trimmed | No filter | Case-insensitive substring match on `title` |
-| `deadline` | `overdue`, `due_soon`, `no_due_date` | No filter | Filter tasks by due date |
-| `sort_by` | `id`, `created_at`, `title`, `priority`, `due_date` | `id` | Choose sort field |
-| `sort_order` | `asc`, `desc` | `asc` | Sort direction |
-| `offset` | Integer >= 0 | `0` | Skip matching rows |
-| `limit` | Integer 1–100 | `20` | Maximum rows returned |
-
-The optional filters are combined using **AND** logic. Filtering and searching are applied before ordering and pagination; each result is scoped to the authenticated user's selected project.
-
-**Search behavior:** Search is case-insensitive and matches any substring of the task title. Leading and trailing whitespace is removed. Empty or whitespace-only queries, and queries longer than 100 characters, return `422`. SQL wildcard characters such as `%` and `_` are treated as literal characters rather than uncontrolled wildcards (`icontains(..., autoescape=True)`).
-
-**Status and priority sorting:** Priority uses the intended order `low → medium → high`, not alphabetical order. Title ordering is case-insensitive. Task ID is used as a stable secondary sort key for ties.
-
-**Deadline rules (UTC):**
-
-| `deadline` | Matching tasks |
-|------------|----------------|
-| `overdue` | `due_date < now` and `status != done` |
-| `due_soon` | `now <= due_date <= now + 7 days` and `status != done` |
-| `no_due_date` | `due_date IS NULL`, regardless of task status |
-
-The current time is evaluated when the task-list query is built. A `done` task is not considered overdue or due soon, but it may appear in `no_due_date`. The `due_soon` window starts now; already-overdue tasks do not match it.
-
-`sort_by=due_date` supports both `asc` (earliest deadline first) and `desc` (latest first). **Null due dates are placed last in either direction**. When due dates match, rows are ordered by task ID ascending. Ordinary sorting and pagination remain available even without deadline filtering.
-
-Examples:
-
-```http
-GET /api/v1/projects/1/tasks?deadline=overdue
-GET /api/v1/projects/1/tasks?deadline=due_soon&sort_by=due_date&sort_order=asc
-GET /api/v1/projects/1/tasks?deadline=no_due_date&priority=medium
-GET /api/v1/projects/1/tasks?search=security&status=todo&sort_by=priority&sort_order=desc
-```
-
-#### Project Task Statistics
+### Task statistics
 
 ```http
 GET /api/v1/projects/1/tasks/stats
-Authorization: Bearer <access-token>
+Authorization: Bearer <signed-jwt-access-token>
 ```
 
-**Example response — `200 OK`** (illustrative values):
+Illustrative response:
 
 ```json
 {
@@ -502,61 +339,256 @@ Authorization: Bearer <access-token>
 }
 ```
 
-Completion rate is calculated as:
+Counts are calculated for all tasks in the owned project using a SQL aggregation query. `completion_rate` is the percentage of completed tasks, rounded to two decimal places; an empty project returns zero counts and `0.0` completion rate. The `/stats` route is registered before `/{task_id}`.
 
-```text
-completion_rate = round((done_tasks / total_tasks) * 100, 2)
+## Pagination, Filtering, and Sorting
+
+### Projects
+
+```http
+GET /api/v1/projects?offset=20&limit=20&include_total=true
+Authorization: Bearer <signed-jwt-access-token>
 ```
 
-When `total_tasks` equals zero, the API returns `completion_rate: 0.0` and all counts as zero. Counts are based on **all tasks in the selected project**, regardless of the filtering or search options used when listing tasks; the stats endpoint does not accept those filters.
+- `offset`: integer, minimum `0` (default `0`).
+- `limit`: integer, `1`–`100` (default `20`).
+- `include_total`: boolean (default `false`). When `true`, the response includes **`X-Total-Count`**, the number of projects belonging to the authenticated user, independently of `offset`/`limit`.
+- The JSON body remains an array of project records. Sorting is by project ID.
 
-The server verifies project ownership before querying its task statistics. The aggregate counts are computed in a single database query using conditional `COUNT` expressions. A missing or unowned project returns `404`, and requests without valid authentication return `401`. The `/stats` route is intentionally registered **before** the `/{task_id}` route so that the string `stats` is not interpreted as a task ID.
+### Tasks
 
-**Deletion behavior:** Deleting a project also removes its related task rows through the database foreign key's `ON DELETE CASCADE`. This is verified in the SQLite test suite with foreign key checks explicitly enabled; PostgreSQL integration testing remains a future enhancement.
+```http
+GET /api/v1/projects/1/tasks?status=todo&priority=high&search=jwt&sort_by=due_date&sort_order=asc&offset=0&limit=10&include_total=true
+Authorization: Bearer <signed-jwt-access-token>
+```
 
-### Authentication and Authorization Rules
+| Query parameter | Supported values | Default |
+| --- | --- | --- |
+| `status` | `todo`, `in_progress`, `done` | No filter |
+| `priority` | `low`, `medium`, `high` | No filter |
+| `search` | Nonempty, trimmed title substring (1–100 characters) | No filter |
+| `deadline` | `overdue`, `due_soon`, `no_due_date` | No filter |
+| `sort_by` | `id`, `created_at`, `title`, `priority`, `due_date` | `id` |
+| `sort_order` | `asc`, `desc` | `asc` |
+| `offset` | Integer `>= 0` | `0` |
+| `limit` | Integer `1`–`100` | `20` |
+| `include_total` | Boolean | `false` |
 
-| Situation | Status |
-|-----------|--------|
-| Missing, invalid, or expired token | `401 Unauthorized` |
-| Authenticated regular user requesting an admin endpoint | `403 Forbidden` |
-| Authenticated, active admin requesting an admin endpoint | `200 OK` (on successful operation) |
-| Unknown user ID in admin status update | `404 Not Found` |
-| Invalid JSON fields or validation errors | `422 Unprocessable Content` |
-| Project or task absent, or resource not owned by the user | `404 Not Found` |
-| Task filters, sorting or deadline parameter invalid | `422 Unprocessable Content` |
-| Successful project/task creation | `201 Created` |
-| Successful project/task deletion | `204 No Content` |
+Filters use **AND** logic. Filtering happens in SQL before deterministic ordering, `OFFSET`, and `LIMIT`. Title search is case-insensitive, and SQL wildcard characters such as `%` and `_` are escaped as literals. Priority sorting uses `low → medium → high`; ties are resolved by task ID. `sort_by=due_date` places null deadlines last in both directions.
 
-**Security:** JWT payloads are signed, **not encrypted**. Do not include passwords or secrets in token claims. Treat access tokens as credentials; never publish real tokens, database passwords, or JWT signing secrets.
+Deadline filter meanings (evaluated against the current UTC time):
+
+- `overdue`: due date is earlier than now and task status is not `done`.
+- `due_soon`: due date is between now and the next seven days (inclusive) and status is not `done`.
+- `no_due_date`: due date is null, regardless of status.
+
+When `include_total=true`, the `X-Total-Count` response header contains the **filtered total count before pagination** (not just the number returned on this page). Without that flag, no additional count query is requested. Both project and task count queries enforce resource ownership.
+
+Example:
+
+```http
+GET /api/v1/projects/1/tasks?status=done&limit=10&offset=10&include_total=true
+```
+
+If 27 tasks match, the API returns at most 10 tasks in the response body and includes:
+
+```http
+X-Total-Count: 27
+```
+
+The total number of pages is `ceil(total / limit)`. The total count reflects the query at execution time; concurrent changes may alter the next result page. Deep offset pagination may be less efficient for very large datasets; cursor-based pagination is a possible future improvement.
+
+For approved browser origins, `X-Total-Count`, `X-Request-ID`, and `Retry-After` are included in CORS-exposed response headers.
+
+## Authentication and Security
+
+### Identity and access controls
+
+- Argon2 password hashing with `pwdlib` (no plaintext password storage).
+- Signed HS256 JWT access tokens; signature, expiration, required claims, token type, and account identity are validated.
+- Reusable current-user and admin-only dependencies.
+- New accounts have `user` role; public registration cannot elevate privileges.
+- Admin endpoints require the `admin` role, and account activation/deactivation is limited to non-admin users.
+- Project and task operations verify ownership and respond with `404` for inaccessible resources rather than disclosing their existence.
+- Profile and resource schemas reject unapproved changes to security-sensitive fields.
+
+**Admin provisioning:** The project does not yet include a secure admin-provisioning command/API. Administrator functionality is exercised using test-only admin accounts. Do not manually modify production roles as a substitute for a reviewed provisioning workflow.
+
+### Login rate limiting
+
+The login endpoint uses an in-process **sliding-window limiter** (five requests / 60 seconds per client address). It uses a thread-safe counter and responds with `429` plus `Retry-After` when the limit is reached. Inactive-client entries are periodically removed on subsequent requests.
+
+**Scope and limitations:** Counters are held in the memory of one API process. They are reset on restart and are **not shared across multiple workers/replicas**; many distinct client addresses can still consume memory. This is an initial protective control, not a distributed abuse-prevention system or an account lockout policy. A trusted reverse proxy/client-IP configuration and a shared limiter (for example, Redis) are needed for higher-scale deployments. The implementation does not blindly trust a client-provided `X-Forwarded-For` header.
+
+### HTTP response security
+
+The application sends the following headers on handled HTTP responses:
+
+| Header | Value / behavior |
+| --- | --- |
+| `X-Content-Type-Options` | `nosniff` |
+| `X-Frame-Options` | `DENY` |
+| `Referrer-Policy` | `no-referrer` |
+| `Permissions-Policy` | `camera=(), microphone=(), geolocation=()` |
+| `X-Request-ID` | Unique identifier for correlation with logs |
+
+Unhandled errors are returned with a generic `500` message rather than the underlying exception text. CORS uses an explicit origin allowlist, permits documented HTTP methods and headers, and does not enable cross-origin browser credentials. HSTS and a strict Content Security Policy have **not** yet been configured; they should be designed alongside HTTPS and Swagger UI requirements.
+
+**Security reminder:** CORS and HTTP headers provide defense in depth. They do not replace server-side authentication, authorization, HTTPS, secret rotation, or deployment hardening. JWT payloads are signed, **not encrypted**; never put credentials or secrets inside claims.
+
+### Common HTTP responses
+
+| Status | Example use |
+| --- | --- |
+| `200` / `201` / `204` | Successful read/update, creation, or deletion |
+| `401 Unauthorized` | Missing/invalid JWT, incorrect credentials, inactive account |
+| `403 Forbidden` | Authenticated user lacks administrator privileges |
+| `404 Not Found` | Missing or inaccessible project/task/user resource |
+| `409 Conflict` | Duplicate email address |
+| `422 Unprocessable Content` | Invalid request data or query parameter |
+| `429 Too Many Requests` | Login rate limit reached |
+| `500 Internal Server Error` | Unexpected error with a safe response |
+| `503 Service Unavailable` | Database readiness check failed |
+
+## Health Checks and Observability
+
+### Liveness and readiness
+
+- `GET /health`: confirms the web application can respond; returns `{"status":"healthy"}`.
+- `GET /ready`: executes a lightweight `SELECT 1` through the database session. Returns `{"status":"ready"}` on success, or HTTP `503` if the query fails.
+
+These endpoints serve different purposes: a live API process is not necessarily ready to use its database.
+
+### Structured HTTP request logs
+
+A JSON formatter emits request lifecycle records via the `taskflow` logger to standard output, suitable for inspection with Docker Compose logs:
+
+```json
+{"timestamp":"2026-11-30T20:24:31.233288Z","level":"INFO","event":"http_request_completed","request_id":"5ebe4c20b6eb4463af7b18fff4fe5c13","method":"GET","path":"/health","status_code":200,"duration_ms":6.23}
+```
+
+Records include the UTC timestamp, event, unique request ID, method, route template where available, status, and duration in milliseconds. Sensitive request bodies, bearer tokens, and query strings are not intentionally included in the custom structured request logs. Unmatched routes use a generic path marker. Unexpected errors use a failed-request event and are returned to clients without exposing internal exception messages.
+
+The Docker Uvicorn command disables its default access log (`--no-access-log`) to avoid duplicate, potentially sensitive URL logging. Uvicorn startup and Alembic migration messages may still be plain text. Do not place secrets in application log messages.
+
+## Testing and Code Quality
+
+### Run tests
+
+The suite uses isolated in-memory SQLite databases with foreign keys enabled, HTTP `TestClient`, dependency overrides, controlled clocks, and mocks for targeted failure cases. Normal API tests do not modify the development PostgreSQL database.
+
+```powershell
+python -m pytest -q
+python -m pytest --cov=app --cov-branch --cov-report=term-missing --cov-fail-under=100
+```
+
+The most recent locally supplied result (November 30, 2026):
+
+```text
+221 passed, 1 warning
+TOTAL    750 statements    0 missed    136 branches    0 partial    100%
+Required test coverage of 100% reached. Total coverage: 100.00%
+```
+
+The warning was present in the test report and has not yet been classified here. Passing tests and complete code coverage do **not** mean every failure mode or PostgreSQL-specific behavior has been tested.
+
+### Focused tests
+
+```powershell
+python -m pytest tests/test_auth.py tests/test_login.py -v
+python -m pytest tests/test_projects.py tests/test_tasks.py -v
+python -m pytest tests/test_readiness.py tests/test_logging.py -v
+python -m pytest tests/test_rate_limiter.py tests/test_login_rate_limit.py -v
+python -m pytest tests/test_api_security.py tests/test_error_handling.py -v
+python -m pytest tests/test_pagination_metadata.py -v
+```
+
+Coverage spans registration/login, JWT and RBAC, profile validation, CRUD ownership boundaries, filtering/sorting, deadline behavior, statistics, readiness, structured logging, safe error handling, rate limiting, CORS/security headers, production documentation settings, and pagination totals.
+
+### Ruff
+
+Ruff is used for lint checks:
+
+```powershell
+python -m pip install ruff
+python -m ruff check app tests
+```
+
+Repository-specific rules are stored in `ruff.toml`. A green lint check indicates the checked code meets the configured rules; it does not imply a security audit.
+
+## Continuous Integration
+
+The repository contains `.github/workflows/ci.yml`, configured for **pushes and pull requests targeting `main`**. The workflow:
+
+1. Checks out the source.
+2. Sets up Python 3.12 with pip caching.
+3. Installs application/test dependencies and Ruff.
+4. Runs Ruff against `app` and `tests`.
+5. Runs pytest with statement + branch coverage and a **100% minimum coverage threshold**.
+
+**Verification status:** The equivalent quality checks have passed locally. The GitHub-hosted workflow will be validated after the pending local changes are committed and pushed; a locally passing run is not evidence that GitHub Actions has already executed successfully.
+
+## Database Design and Migrations
+
+### Data model
+
+```text
+users (1) ---- (many) projects (1) ---- (many) tasks
+                     owner_id                 project_id
+```
+
+| Table | Important fields | Notes |
+| --- | --- | --- |
+| `users` | `id`, unique `email`, `hashed_password`, `full_name`, `role`, `is_active`, `created_at` | Accounts and permissions |
+| `projects` | `id`, `name`, `description`, `status`, `owner_id`, `created_at` | `owner_id` references users; indexed |
+| `tasks` | `id`, `project_id`, `title`, `description`, `status`, `priority`, `due_date`, `created_at` | `project_id` references projects; indexed, `ON DELETE CASCADE` |
+
+The `projects.owner_id` and `tasks.project_id` indexes have been verified against the Docker PostgreSQL database as `ix_projects_owner_id` and `ix_tasks_project_id`. SQLAlchemy query composition applies filters and stable sorting before pagination. Appropriate indexes can help query execution, but actual performance should be measured using PostgreSQL execution plans and realistic data volumes.
+
+### Alembic revision history
+
+| Revision | Change |
+| --- | --- |
+| `b50570e674cd` | Create `users` table |
+| `e9e1baaf2074` | Add user profile and role fields |
+| `3ef95812025f` | Create `projects` table |
+| `94f69fd864b7` | Create `tasks` table with cascading foreign key |
+
+**Current migration head:** `94f69fd864b7`. Logging, rate limiting, security headers, and count metadata do not introduce new database tables or require additional migrations.
+
+```powershell
+python -m alembic upgrade head
+python -m alembic current
+python -m alembic check
+```
 
 ## Project Structure
 
 ```text
 taskflow-api/
+├── .github/
+│   └── workflows/
+│       └── ci.yml
 ├── alembic/
 │   ├── versions/
-│   │   ├── b50570e674cd_create_users_table.py
-│   │   ├── e9e1baaf2074_add_user_profile_and_role_fields.py
-│   │   ├── 3ef95812025f_create_projects_table.py
-│   │   └── 94f69fd864b7_create_tasks_table.py
-│   ├── env.py
-│   ├── README
-│   └── script.py.mako
+│   └── env.py
 ├── app/
 │   ├── api/
 │   │   ├── deps.py
-│   │   └── v1/
-│   │       └── routers/
-│   │           ├── admin.py
-│   │           ├── auth.py
-│   │           ├── projects.py
-│   │           ├── system.py
-│   │           ├── tasks.py
-│   │           └── users.py
+│   │   └── v1/routers/
+│   │       ├── admin.py
+│   │       ├── auth.py
+│   │       ├── projects.py
+│   │       ├── system.py
+│   │       ├── tasks.py
+│   │       └── users.py
 │   ├── core/
 │   │   ├── config.py
-│   │   └── security.py
+│   │   ├── jwt.py
+│   │   ├── logging_config.py
+│   │   ├── rate_limiter.py
+│   │   ├── security.py
+│   │   └── security_headers.py
 │   ├── db/
 │   │   ├── base.py
 │   │   └── session.py
@@ -573,6 +605,7 @@ taskflow-api/
 │   ├── services/
 │   │   ├── admin_service.py
 │   │   ├── auth_service.py
+│   │   ├── health_service.py
 │   │   ├── project_service.py
 │   │   ├── task_service.py
 │   │   └── user_service.py
@@ -580,273 +613,61 @@ taskflow-api/
 ├── tests/
 │   ├── conftest.py
 │   ├── test_admin.py
+│   ├── test_api_security.py
 │   ├── test_auth.py
 │   ├── test_edge_cases.py
+│   ├── test_error_handling.py
 │   ├── test_jwt.py
+│   ├── test_logging.py
 │   ├── test_login.py
+│   ├── test_login_rate_limit.py
 │   ├── test_main.py
+│   ├── test_pagination_metadata.py
 │   ├── test_profile.py
 │   ├── test_projects.py
+│   ├── test_rate_limiter.py
+│   ├── test_readiness.py
 │   ├── test_security.py
 │   └── test_tasks.py
+├── .dockerignore
 ├── .env.example
 ├── .gitignore
+├── Dockerfile
 ├── alembic.ini
+├── compose.yaml
 ├── requirements.txt
+├── ruff.toml
 └── README.md
 ```
 
-Empty `__init__.py` files, local `.env`, the virtual environment, and generated coverage output are omitted for readability. Migration file names correspond to the revisions described in the project.
+Files such as `__init__.py`, local `.env`, generated test caches, and migration filenames are abbreviated or omitted for readability.
 
-| Directory | Responsibility |
-|-----------|----------------|
-| `app/api` | API routers and shared authentication/authorization dependencies |
-| `app/core` | Configuration, password security, and JWT utilities |
-| `app/db` | SQLAlchemy engine, sessions, and declarative base |
-| `app/models` | User, project, and task ORM models |
-| `app/schemas` | Request validation and response models |
-| `app/services` | Business logic, owner-scoped database operations, and administrative services |
-| `alembic` | Version-controlled PostgreSQL schema migrations |
-| `tests` | Automated tests, SQLite fixtures, and database behavior checks |
+## Limitations and Roadmap
 
-## Installation
-
-### Prerequisites
-
-- Python 3.12
-- A running PostgreSQL server
-- Git
-
-The commands below target **Windows PowerShell**.
-
-### 1. Clone the Repository
-
-```powershell
-git clone https://github.com/yarendmr/taskflow-api.git
-cd taskflow-api
-```
-
-### 2. Create and Activate a Virtual Environment
-
-```powershell
-py -3.12 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-```
-
-### 3. Install Dependencies
-
-```powershell
-python -m pip install -r requirements.txt
-```
-
-### 4. Configure PostgreSQL
-
-Create the `taskflow_db` database and a dedicated login role named `taskflow_user`. Configure ownership and permissions so the application can connect and manage its tables.
-
-Copy the example environment file:
-
-```powershell
-Copy-Item .env.example .env
-```
-
-Set the appropriate values in your **local** `.env` file:
-
-```dotenv
-DB_HOST=localhost
-DB_PORT=5432
-DB_NAME=taskflow_db
-DB_USER=taskflow_user
-DB_PASSWORD=replace_with_your_database_password
-
-JWT_SECRET_KEY=replace_with_a_secure_random_secret
-ACCESS_TOKEN_EXPIRE_MINUTES=30
-```
-
-Generate a strong JWT signing secret locally:
-
-```powershell
-python -c "import secrets; print(secrets.token_hex(32))"
-```
-
-Use the generated value for `JWT_SECRET_KEY`. Never commit `.env` or real secrets. Keep `.env.example` limited to placeholders and non-sensitive defaults.
-
-### 5. Apply Database Migrations
-
-```powershell
-alembic upgrade head
-alembic current
-```
-
-The Alembic migration chain is:
-
-| Revision | Change |
-|----------|--------|
-| `b50570e674cd` | Create `users` |
-| `e9e1baaf2074` | Add user `full_name` and `role` |
-| `3ef95812025f` | Create `projects` |
-| `94f69fd864b7` | Create `tasks` with cascading project foreign key |
-
-**Current migration head:** `94f69fd864b7`. Task filtering, statistics, and deadline queries use existing database columns and do not require an additional migration.
-
-To verify schema consistency after applying migrations:
-
-```powershell
-alembic check
-```
-
-### 6. Run the API
-
-```powershell
-python -m uvicorn app.main:app --reload
-```
-
-- API: http://127.0.0.1:8000
-- Swagger UI: http://127.0.0.1:8000/docs
-- OpenAPI schema: http://127.0.0.1:8000/openapi.json
-
-The `--reload` option is intended for development, not production deployment.
-
-## Running Tests and Coverage
-
-Run the complete test suite:
-
-```powershell
-python -m pytest -v
-```
-
-Run specific test modules:
-
-```powershell
-python -m pytest tests/test_main.py -v
-python -m pytest tests/test_security.py -v
-python -m pytest tests/test_auth.py -v
-python -m pytest tests/test_jwt.py -v
-python -m pytest tests/test_login.py -v
-python -m pytest tests/test_profile.py -v
-python -m pytest tests/test_admin.py -v
-python -m pytest tests/test_edge_cases.py -v
-python -m pytest tests/test_projects.py -v
-python -m pytest tests/test_tasks.py -v
-```
-
-Measure statement and branch coverage:
-
-```powershell
-python -m pytest --cov=app --cov-branch --cov-report=term-missing
-```
-
-### Test Suite Status
-
-The latest local test run reported **182 passing automated tests**, covering authentication, authorization, project and task operations, task statistics, filtering, deadline behavior, and sorting.
-
-Run the complete suite and inspect current statement/branch coverage:
-
-```powershell
-python -m pytest --cov=app --cov-branch --cov-report=term-missing
-```
-
-Coverage percentages are intentionally not hard-coded here: they should be read from the latest report rather than treated as permanent project properties. Passing tests and high coverage alone do not establish production readiness.
-
-### Testing Strategy
-
-- `tests/conftest.py` creates fresh, isolated in-memory SQLite databases for database-dependent API tests.
-- FastAPI dependency overrides prevent these tests from modifying development PostgreSQL data.
-- Temporary admin users are created **only inside the test database** to verify RBAC.
-- `tests/test_profile.py` covers profile updates and forbidden field changes.
-- `tests/test_admin.py` covers role checks, pagination, status management, and protected admin accounts.
-- `tests/test_edge_cases.py` uses mocks to exercise integrity-error rollback, session cleanup, and JWT edge cases.
-- `tests/test_projects.py` covers owner-scoped project CRUD, validation, pagination, and cascade deletion.
-- `tests/test_tasks.py` covers task CRUD, pagination, validation, cross-user/cross-project access, combined filters, escaped text search, deterministic sorting, task statistics, and deadline-based filtering.
-- The SQLite engine enables `PRAGMA foreign_keys=ON` so tests can exercise database-enforced cascade deletion.
-- PostgreSQL-specific integration tests are still planned because SQLite behavior is not identical to PostgreSQL behavior.
-
-Generated coverage outputs (`.coverage`, `htmlcov/`, `coverage.xml`) should be excluded from Git with `.gitignore`.
-
-## Database Schema
-
-### `users` Table
-
-| Column | Type | Purpose |
-|--------|------|---------|
-| `id` | Integer | Primary key |
-| `email` | VARCHAR(255) | Unique user email address |
-| `full_name` | VARCHAR(120), nullable | Optional profile name |
-| `hashed_password` | VARCHAR(255) | Argon2 password hash |
-| `role` | VARCHAR(20), default `user` | Authorization role |
-| `is_active` | Boolean | Whether the account is active |
-| `created_at` | Timestamp with time zone | Account creation timestamp |
-
-The email column has a unique index. No plaintext passwords are stored.
-
-### `projects` Table
-
-| Column | Type | Purpose |
-|--------|------|---------|
-| `id` | Integer | Primary key |
-| `name` | VARCHAR(150) | Required project name |
-| `description` | Text, nullable | Optional description |
-| `status` | VARCHAR(20), default `active` | Project lifecycle status |
-| `owner_id` | Integer, indexed | Foreign key to `users.id` |
-| `created_at` | Timestamp with time zone | Project creation timestamp |
-
-`owner_id` is determined from the JWT-authenticated user, not from user-controlled JSON. The project status is restricted at the API layer to `active`, `completed`, or `archived`.
-
-### `tasks` Table
-
-| Column | Type | Purpose |
-|--------|------|---------|
-| `id` | Integer | Primary key |
-| `project_id` | Integer, indexed | Foreign key to `projects.id` |
-| `title` | VARCHAR(150) | Required task title |
-| `description` | Text, nullable | Optional description |
-| `status` | VARCHAR(20), default `todo` | Task progress status |
-| `priority` | VARCHAR(10), default `medium` | Task priority |
-| `due_date` | Timestamp with time zone, nullable | Optional due date |
-| `created_at` | Timestamp with time zone | Task creation timestamp |
-
-The `tasks.project_id` foreign key uses `ON DELETE CASCADE`, so a database-level project deletion also deletes its related tasks. Task status and priority values are validated by Pydantic.
-
-**Relationship:** `users (1) → (many) projects (1) → (many) tasks`.
-
-Schema changes are applied through Alembic. The database currently stores status and priority as strings, while the API restricts allowed values through request schemas.
-
-## Development Roadmap
+The project is suitable for incremental learning, demonstrations, and a backend portfolio. It is **not yet a fully hardened production service**.
 
 ### Implemented
 
-- [x] Versioned FastAPI routes, configuration, and health checks
-- [x] PostgreSQL, SQLAlchemy ORM, and Alembic migrations
-- [x] User registration, password hashing, OAuth2 login, and JWT authentication
-- [x] Profile management and role-based administrator endpoints
-- [x] Ownership-protected project CRUD operations
-- [x] Ownership-protected task CRUD operations and cascading project deletion
-- [x] Task pagination, status/priority filters, and case-insensitive title search
-- [x] Configurable task sorting with deterministic ordering
-- [x] Project task counts and completion-rate analytics
-- [x] Deadline filters for overdue, upcoming, and undated tasks
-- [x] Due-date sorting with undated tasks placed last
-- [x] Automated API tests, authentication/authorization tests, and branch coverage reporting
+- [x] FastAPI router/service/schema architecture and database configuration
+- [x] User registration, secure password hashes, JWT authentication, and basic admin RBAC
+- [x] Ownership-protected project and task CRUD with cascade deletion
+- [x] Task search, filters, sorting, statistics, and deadline handling
+- [x] SQL pagination and optional per-owner/per-filter `X-Total-Count`
+- [x] PostgreSQL/Alembic, indexed foreign keys, and Docker Compose
+- [x] Readiness check, structured logging, request IDs, and safe error responses
+- [x] In-process login rate limiting, CORS allowlist, and selected HTTP security headers
+- [x] Ruff linting, automated tests, and GitHub Actions workflow configuration
 
-### Planned
+### Next improvements
 
-- [ ] Dedicated, secure admin-account provisioning workflow
-- [ ] Task assignment and project collaboration/membership features
-- [ ] Additional task filters (for example, date ranges) and scalable pagination strategies
-- [ ] More granular object-level authorization where collaboration is introduced
-- [ ] Refresh-token/revocation strategy if needed
-- [ ] Rate limiting, account lockout policy, and additional authentication hardening
-- [ ] PostgreSQL-specific integration tests and security reviews
-- [ ] Ruff linting and formatting
-- [ ] Docker containerization
-- [ ] GitHub Actions CI pipeline
-- [ ] Deployment preparation and production configuration
-
-## Development Approach
-
-TaskFlow API is developed incrementally. API routing, business logic, data validation, security checks, and database access are separated into dedicated modules. Database migrations are version-controlled with Alembic, while automated tests run as features are introduced.
-
-**This is a development-stage project.** Passing tests, high coverage, and basic JWT/RBAC features do not alone make the service production-ready.
+- [ ] PostgreSQL-specific integration tests, query-plan analysis, and realistic performance measurements
+- [ ] Review remaining test warning and complete a focused security/deployment review
+- [ ] Secure administrator provisioning and operational secret management
+- [ ] Trusted reverse-proxy/HTTPS configuration, HSTS/CSP evaluation, and production deployment hardening
+- [ ] Distributed rate limiting and a defined account-abuse response strategy for multi-instance deployments
+- [ ] Additional documentation, CI verification on GitHub, and deployment validation
+- [ ] Optional future features: task assignment, team membership, and cursor-based pagination at scale
 
 ## License
 
-No license has been selected yet.
+No license has been selected yet. Unless a license is added, do not assume the repository is licensed for unrestricted reuse.

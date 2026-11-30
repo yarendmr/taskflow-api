@@ -1,16 +1,14 @@
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import Mock
 
 import jwt
 import pytest
-
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 import app.db.session as session_module
-
 from app.core.config import settings
 from app.core.security import (
     InvalidAccessTokenError,
@@ -22,7 +20,6 @@ from app.services.user_service import (
     UserAlreadyExistsError,
     create_user,
 )
-
 
 # -----------------------------------------
 # JWT security tests
@@ -47,7 +44,7 @@ def test_decode_rejects_invalid_payload(
     subject,
     token_type,
 ):
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     token = jwt.encode(
         {

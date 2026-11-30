@@ -1,10 +1,11 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 
+from app.core.rate_limiter import SlidingWindowRateLimiter
 from app.core.security import create_access_token
 from app.db.session import get_db
 from app.schemas.token import TokenResponse
@@ -15,11 +16,37 @@ from app.services.user_service import (
     create_user,
 )
 
-
 router = APIRouter(
     prefix="/api/v1/auth",
     tags=["Authentication"],
 )
+
+
+login_rate_limiter = SlidingWindowRateLimiter(
+    max_requests=5,
+    window_seconds=60,
+)
+
+
+def enforce_login_rate_limit(request: Request) -> None:
+    """Enforce a per-client login request limit."""
+
+    client_ip = (
+        request.client.host
+        if request.client is not None
+        else "unknown"
+    )
+
+    retry_after = login_rate_limiter.check(client_ip)
+
+    if retry_after > 0:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many login attempts. Please try again later.",
+            headers={
+                "Retry-After": str(retry_after),
+            },
+        )
 
 
 @router.post(
@@ -45,6 +72,7 @@ def register_user(
     "/login",
     response_model=TokenResponse,
     status_code=status.HTTP_200_OK,
+    dependencies=[Depends(enforce_login_rate_limit)],
 )
 def login_user(
     form_data: Annotated[

@@ -1,9 +1,8 @@
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import jwt
 import pytest
-
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -12,7 +11,6 @@ from app.core.security import (
     decode_access_token,
 )
 from app.models.user import User
-
 
 TEST_EMAIL = "registered@example.com"
 TEST_PASSWORD = "SecurePass123!"
@@ -159,7 +157,7 @@ def test_users_me_invalid_token(client):
 
 
 def test_users_me_expired_token(client):
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     expired_token = jwt.encode(
         {

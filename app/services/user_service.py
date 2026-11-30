@@ -10,7 +10,6 @@ from app.schemas.user import UserCreate, UserProfileUpdate
 
 class UserAlreadyExistsError(Exception):
     """Raised when an email address is already registered."""
-    pass
 
 
 def create_user(db: Session, user_data: UserCreate) -> User:
