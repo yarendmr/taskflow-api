@@ -1,12 +1,12 @@
 # TaskFlow API
 
-A modular REST API for **user, project, and task management**, built with **Python 3.12, FastAPI, PostgreSQL, and SQLAlchemy 2.0**.
+TaskFlow is a REST API for managing projects and tasks across individual user accounts. I built it as a backend portfolio project, with an emphasis on clear ownership rules, maintainable FastAPI code, and the parts of an API that matter beyond CRUD: migrations, testing, logging, and reproducible local setup.
 
-TaskFlow API demonstrates authenticated multi-user data access, ownership-aware CRUD operations, task filtering and analytics, operational observability, security controls, database migrations, containerization, and automated quality checks.
+The application uses **Python 3.12, FastAPI, PostgreSQL, and SQLAlchemy 2.0**. It includes JWT authentication, role-based access, project/task management, filtering and statistics, and a Docker-based development workflow.
 
-> **Project status:** Active development / portfolio project
-> **API version:** `0.1.0`
-> **Latest locally verified test run:** 221 passed; 100% statement and branch coverage (November 30, 2026; one warning). These results are a snapshot, not a guarantee for future changes.
+**Status:** Active portfolio project · **API version:** `0.1.0`
+
+**Latest local verification (December 1, 2026):** 226 tests passed, 100% statement and branch coverage for `app`, and Ruff checks passed. Five tests run against a separate PostgreSQL test instance. GitHub-hosted verification of the latest CI changes is still pending.
 
 ## Contents
 
@@ -23,21 +23,20 @@ TaskFlow API demonstrates authenticated multi-user data access, ownership-aware 
 - [Testing and Code Quality](#testing-and-code-quality)
 - [Continuous Integration](#continuous-integration)
 - [Database Design and Migrations](#database-design-and-migrations)
+- [Database Performance Notes](#database-performance-notes)
 - [Project Structure](#project-structure)
 - [Limitations and Roadmap](#limitations-and-roadmap)
 - [License](#license)
 
 ## Highlights
 
-- **Authentication:** User registration, Argon2 password hashing, OAuth2 password-form login, and HS256 JWT Bearer tokens.
-- **Authorization:** Active-account checks, `user` / `admin` roles, admin-only operations, and ownership isolation for projects and tasks.
-- **Projects:** Create, list, retrieve, update, and delete projects; pagination and optional total-count metadata.
-- **Tasks:** CRUD operations, status/priority filters, escaped case-insensitive title search, deadline filters, deterministic sorting, and pagination.
-- **Analytics:** Project task statistics, including status/priority breakdowns and completion rate.
-- **Database:** PostgreSQL, SQLAlchemy ORM, Alembic migrations, indexed ownership foreign keys, and cascading task deletion.
-- **Operational readiness:** `/health` and database-aware `/ready` endpoints; structured JSON HTTP logs with request IDs and request durations.
-- **Security hardening:** Per-client login rate limiting, safe generic 500 responses, selected security response headers, restricted CORS origins, and development/production configuration.
-- **Developer tooling:** Docker Compose, Ruff, pytest with branch coverage, and a GitHub Actions CI workflow.
+- **Accounts and permissions:** Registration, Argon2 password hashing, JWT access tokens, `user`/`admin` roles, and ownership checks on projects and tasks.
+- **Project and task workflows:** CRUD endpoints, task search, filters, ordering, deadlines, task statistics, and optional total-count metadata for paginated lists.
+- **Data layer:** PostgreSQL, SQLAlchemy, Alembic migrations, database-enforced task deletion cascades, and composite indexes for common listing queries.
+- **Security and operations:** Login rate limiting, restrictive CORS settings, safe error responses, security headers, request IDs, JSON request logs, and liveness/readiness endpoints.
+- **Quality checks:** pytest with SQLite-backed API tests and opt-in PostgreSQL integration tests, Ruff, Docker Compose, and GitHub Actions.
+
+The important constraint in this project is that a valid JWT is not enough to access a resource: every project/task operation also checks who owns it.
 
 ## Technology Stack
 
@@ -47,7 +46,7 @@ TaskFlow API demonstrates authenticated multi-user data access, ownership-aware 
 | Validation and settings | Pydantic, Pydantic Settings, `EmailStr` |
 | Database | PostgreSQL, SQLAlchemy 2.0, Psycopg 3, Alembic |
 | Authentication | PyJWT, `pwdlib` (Argon2), OAuth2 password form, `python-multipart` |
-| Testing | pytest, pytest-cov, FastAPI `TestClient` / HTTPX, isolated SQLite, `unittest.mock` |
+| Testing | pytest, pytest-cov, FastAPI `TestClient` / HTTPX, isolated SQLite, PostgreSQL integration tests, `unittest.mock` |
 | Quality | Ruff |
 | Containers | Docker, Docker Compose |
 | Automation | GitHub Actions |
@@ -473,60 +472,88 @@ The Docker Uvicorn command disables its default access log (`--no-access-log`) t
 
 ## Testing and Code Quality
 
-### Run tests
+The regular test suite uses an isolated in-memory SQLite database with foreign keys enabled. HTTP tests use FastAPI `TestClient` and dependency overrides, so they do not write to the development PostgreSQL database.
 
-The suite uses isolated in-memory SQLite databases with foreign keys enabled, HTTP `TestClient`, dependency overrides, controlled clocks, and mocks for targeted failure cases. Normal API tests do not modify the development PostgreSQL database.
+Five additional integration tests exercise real PostgreSQL behavior: connection checks, transaction rollback, foreign-key enforcement for projects and tasks, and `ON DELETE CASCADE`. These tests use separate schemas inside a dedicated test database, not the application database.
+
+### Standard tests
 
 ```powershell
 python -m pytest -q
 python -m pytest --cov=app --cov-branch --cov-report=term-missing --cov-fail-under=100
 ```
 
-The most recent locally supplied result (November 30, 2026):
+PostgreSQL integration tests are **opt-in**. Without `RUN_POSTGRES_TESTS=1`, pytest skips those five tests; this keeps the normal suite usable when Docker is unavailable.
+
+### PostgreSQL integration tests
+
+Start the isolated test database:
+
+```powershell
+docker.exe compose -f compose.test.yaml -p taskflow-test up -d db_test
+docker.exe compose -f compose.test.yaml -p taskflow-test ps
+```
+
+It runs PostgreSQL 16 on `127.0.0.1:55432`, with the development-only credentials defined in `compose.test.yaml`. The test instance uses temporary storage and a separate Docker Compose project. **Do not point these tests at a development or production database.**
+
+Run just the PostgreSQL tests:
+
+```powershell
+$env:RUN_POSTGRES_TESTS = "1"
+try {
+    python -m pytest -v tests/test_postgres_integration.py
+}
+finally {
+    Remove-Item Env:RUN_POSTGRES_TESTS -ErrorAction SilentlyContinue
+}
+```
+
+Run the complete suite, including PostgreSQL tests and coverage:
+
+```powershell
+$env:RUN_POSTGRES_TESTS = "1"
+try {
+    python -m pytest --cov=app --cov-branch --cov-report=term-missing --cov-fail-under=100
+}
+finally {
+    Remove-Item Env:RUN_POSTGRES_TESTS -ErrorAction SilentlyContinue
+}
+```
+
+When finished, stop the isolated test environment (this does not stop the main application Compose project):
+
+```powershell
+docker.exe compose -f compose.test.yaml -p taskflow-test down
+```
+
+### Latest local results
+
+Recorded on December 1, 2026 with the PostgreSQL integration suite enabled:
 
 ```text
-221 passed, 1 warning
+226 passed, 1 warning in 39.24s
 TOTAL    750 statements    0 missed    136 branches    0 partial    100%
 Required test coverage of 100% reached. Total coverage: 100.00%
 ```
 
-The warning was present in the test report and has not yet been classified here. Passing tests and complete code coverage do **not** mean every failure mode or PostgreSQL-specific behavior has been tested.
-
-### Focused tests
-
-```powershell
-python -m pytest tests/test_auth.py tests/test_login.py -v
-python -m pytest tests/test_projects.py tests/test_tasks.py -v
-python -m pytest tests/test_readiness.py tests/test_logging.py -v
-python -m pytest tests/test_rate_limiter.py tests/test_login_rate_limit.py -v
-python -m pytest tests/test_api_security.py tests/test_error_handling.py -v
-python -m pytest tests/test_pagination_metadata.py -v
-```
-
-Coverage spans registration/login, JWT and RBAC, profile validation, CRUD ownership boundaries, filtering/sorting, deadline behavior, statistics, readiness, structured logging, safe error handling, rate limiting, CORS/security headers, production documentation settings, and pagination totals.
+The remaining warning is a `StarletteDeprecationWarning` related to `starlette.testclient` and HTTPX. It does not fail the tests, but the dependency compatibility still needs review. Coverage measures the application code exercised by tests; it is not a claim that every possible production failure has been tested.
 
 ### Ruff
-
-Ruff is used for lint checks:
 
 ```powershell
 python -m pip install ruff
 python -m ruff check app tests
 ```
 
-Repository-specific rules are stored in `ruff.toml`. A green lint check indicates the checked code meets the configured rules; it does not imply a security audit.
+Ruff settings are defined in `ruff.toml`. Authentication, permissions, filtering, pagination, deadline logic, logging, error handling, and security response behavior are covered by the existing API tests.
 
 ## Continuous Integration
 
-The repository contains `.github/workflows/ci.yml`, configured for **pushes and pull requests targeting `main`**. The workflow:
+`.github/workflows/ci.yml` runs on pushes and pull requests targeting `main`. It sets up Python 3.12, installs dependencies, runs Ruff, and enforces a 100% coverage threshold for `app`.
 
-1. Checks out the source.
-2. Sets up Python 3.12 with pip caching.
-3. Installs application/test dependencies and Ruff.
-4. Runs Ruff against `app` and `tests`.
-5. Runs pytest with statement + branch coverage and a **100% minimum coverage threshold**.
+The current workflow also starts an isolated **PostgreSQL 16 service** on port `55432` and sets `RUN_POSTGRES_TESTS=1`, so CI is configured to run the same five PostgreSQL integration tests as the local setup. The credentials in the workflow are only for that temporary test service.
 
-**Verification status:** The equivalent quality checks have passed locally. The GitHub-hosted workflow will be validated after the pending local changes are committed and pushed; a locally passing run is not evidence that GitHub Actions has already executed successfully.
+**CI status:** The earlier GitHub Actions workflow passed for the previous repository revision. The PostgreSQL-enabled changes described here have passed locally but have **not yet been pushed and verified in GitHub Actions**. Check the [Actions tab](https://github.com/yarendmr/taskflow-api/actions) for the current result once those changes are published.
 
 ## Database Design and Migrations
 
@@ -539,11 +566,22 @@ users (1) ---- (many) projects (1) ---- (many) tasks
 
 | Table | Important fields | Notes |
 | --- | --- | --- |
-| `users` | `id`, unique `email`, `hashed_password`, `full_name`, `role`, `is_active`, `created_at` | Accounts and permissions |
-| `projects` | `id`, `name`, `description`, `status`, `owner_id`, `created_at` | `owner_id` references users; indexed |
-| `tasks` | `id`, `project_id`, `title`, `description`, `status`, `priority`, `due_date`, `created_at` | `project_id` references projects; indexed, `ON DELETE CASCADE` |
+| `users` | `id`, unique `email`, `hashed_password`, `full_name`, `role`, `is_active`, `created_at` | Accounts and access rules |
+| `projects` | `id`, `name`, `description`, `status`, `owner_id`, `created_at` | `owner_id` references `users.id` |
+| `tasks` | `id`, `project_id`, `title`, `description`, `status`, `priority`, `due_date`, `created_at` | `project_id` references `projects.id`; `ON DELETE CASCADE` |
 
-The `projects.owner_id` and `tasks.project_id` indexes have been verified against the Docker PostgreSQL database as `ix_projects_owner_id` and `ix_tasks_project_id`. SQLAlchemy query composition applies filters and stable sorting before pagination. Appropriate indexes can help query execution, but actual performance should be measured using PostgreSQL execution plans and realistic data volumes.
+### Indexes
+
+The database has single-column ownership/relation indexes alongside two composite indexes introduced after examining actual project/task listing queries:
+
+| Table | Index | Columns |
+| --- | --- | --- |
+| `projects` | `ix_projects_owner_id` | `owner_id` |
+| `projects` | `ix_projects_owner_id_id` | `owner_id, id` |
+| `tasks` | `ix_tasks_project_id` | `project_id` |
+| `tasks` | `ix_tasks_project_id_id` | `project_id, id` |
+
+The composite indexes target the default `WHERE owner_id/project_id = ... ORDER BY id ASC LIMIT ...` queries. All four indexes were checked against the local Docker PostgreSQL database after migration. The single-column indexes were left in place; dropping them would require a separate workload-based review.
 
 ### Alembic revision history
 
@@ -553,14 +591,25 @@ The `projects.owner_id` and `tasks.project_id` indexes have been verified agains
 | `e9e1baaf2074` | Add user profile and role fields |
 | `3ef95812025f` | Create `projects` table |
 | `94f69fd864b7` | Create `tasks` table with cascading foreign key |
+| `73930276bdf2` | Add composite listing indexes for projects and tasks |
 
-**Current migration head:** `94f69fd864b7`. Logging, rate limiting, security headers, and count metadata do not introduce new database tables or require additional migrations.
+**Current local migration head:** `73930276bdf2`.
 
 ```powershell
 python -m alembic upgrade head
 python -m alembic current
 python -m alembic check
 ```
+
+The Docker API container also runs `alembic upgrade head` before starting Uvicorn.
+
+## Database Performance Notes
+
+I used `EXPLAIN (ANALYZE, BUFFERS)` to compare query plans with temporary synthetic tables (10,000 projects and up to 100,000 tasks). The first experiments used `created_at DESC`; inspecting the actual service code showed that the default listing order is **`id ASC`**, so the final index candidates were tested against that query shape instead.
+
+The composite indexes reduced unnecessary row filtering for early pages in those experiments. At larger offsets, PostgreSQL sometimes preferred a bitmap scan and separate sort. A separate proof of concept compared `OFFSET 500` with keyset pagination and returned the same rows, with lower query time for keyset in that run.
+
+These are exploratory local measurements, not production benchmarks. **The public API still uses `offset`/`limit` pagination**; keyset pagination has not been added to the API.
 
 ## Project Structure
 
@@ -570,7 +619,7 @@ taskflow-api/
 │   └── workflows/
 │       └── ci.yml
 ├── alembic/
-│   ├── versions/
+│   ├── versions/  # Alembic revisions, including 73930276bdf2
 │   └── env.py
 ├── app/
 │   ├── api/
@@ -623,6 +672,7 @@ taskflow-api/
 │   ├── test_login_rate_limit.py
 │   ├── test_main.py
 │   ├── test_pagination_metadata.py
+│   ├── test_postgres_integration.py
 │   ├── test_profile.py
 │   ├── test_projects.py
 │   ├── test_rate_limiter.py
@@ -635,38 +685,29 @@ taskflow-api/
 ├── Dockerfile
 ├── alembic.ini
 ├── compose.yaml
+├── compose.test.yaml
 ├── requirements.txt
 ├── ruff.toml
 └── README.md
 ```
 
-Files such as `__init__.py`, local `.env`, generated test caches, and migration filenames are abbreviated or omitted for readability.
+Files such as `__init__.py`, local `.env`, generated caches, and individual migration filenames are abbreviated or omitted for readability.
 
 ## Limitations and Roadmap
 
-The project is suitable for incremental learning, demonstrations, and a backend portfolio. It is **not yet a fully hardened production service**.
+TaskFlow is a learning and portfolio backend, not a production-ready hosted service. That distinction matters especially for deployment security and multi-instance behavior.
 
-### Implemented
+**Implemented:** JWT auth and role checks; ownership-protected CRUD; filtering, statistics and paginated counts; PostgreSQL migrations and composite indexes; database-backed integration tests; Docker development setup; request logging and health checks; rate limiting; Ruff and CI configuration.
 
-- [x] FastAPI router/service/schema architecture and database configuration
-- [x] User registration, secure password hashes, JWT authentication, and basic admin RBAC
-- [x] Ownership-protected project and task CRUD with cascade deletion
-- [x] Task search, filters, sorting, statistics, and deadline handling
-- [x] SQL pagination and optional per-owner/per-filter `X-Total-Count`
-- [x] PostgreSQL/Alembic, indexed foreign keys, and Docker Compose
-- [x] Readiness check, structured logging, request IDs, and safe error responses
-- [x] In-process login rate limiting, CORS allowlist, and selected HTTP security headers
-- [x] Ruff linting, automated tests, and GitHub Actions workflow configuration
+**Worth improving next:**
 
-### Next improvements
-
-- [ ] PostgreSQL-specific integration tests, query-plan analysis, and realistic performance measurements
-- [ ] Review remaining test warning and complete a focused security/deployment review
-- [ ] Secure administrator provisioning and operational secret management
-- [ ] Trusted reverse-proxy/HTTPS configuration, HSTS/CSP evaluation, and production deployment hardening
-- [ ] Distributed rate limiting and a defined account-abuse response strategy for multi-instance deployments
-- [ ] Additional documentation, CI verification on GitHub, and deployment validation
-- [ ] Optional future features: task assignment, team membership, and cursor-based pagination at scale
+- Verify the PostgreSQL-enabled workflow after publishing the new CI configuration.
+- Review the remaining Starlette/HTTPX compatibility warning.
+- Add a reviewed administrator-provisioning workflow and production secret management.
+- Document HTTPS, trusted proxy behavior, and deployment safeguards; evaluate HSTS and CSP for the eventual deployment.
+- Replace process-local login rate limiting with a shared solution for multi-instance deployment.
+- Consider cursor/keyset pagination if actual usage shows deep `OFFSET` queries are a bottleneck.
+- Explore team membership and task assignment if the project grows beyond single-owner resources.
 
 ## License
 

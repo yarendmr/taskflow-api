@@ -1,0 +1,24 @@
+﻿services:
+  db_test:
+    image: postgres:16-alpine
+    restart: "no"
+
+    environment:
+      POSTGRES_DB: taskflow_test
+      POSTGRES_USER: taskflow_test
+      POSTGRES_PASSWORD: local_test_only_password
+
+    ports:
+      - "127.0.0.1:55432:5432"
+
+    tmpfs:
+      - /var/lib/postgresql/data
+
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U taskflow_test -d taskflow_test
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
