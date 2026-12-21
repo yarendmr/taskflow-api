@@ -59,6 +59,7 @@ jobs:
 
       - name: Check code quality with Ruff
         run: |
+          python -m ruff check app/deploy.py --select I --diff || true
           python -m ruff check app tests --output-format=github
 
       - name: Run SQLite and PostgreSQL tests with coverage
