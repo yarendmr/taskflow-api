@@ -4,9 +4,9 @@ TaskFlow is a REST API for managing projects and tasks across individual user ac
 
 The application uses **Python 3.12, FastAPI, PostgreSQL, and SQLAlchemy 2.0**. It includes JWT authentication, role-based access, project/task management, filtering and statistics, and a Docker-based development workflow.
 
-**Status:** Active portfolio project · **API version:** `0.1.0`
+**Status:** Core portfolio-demo functionality complete; production deployment follow-up open · **API version:** `0.1.0`
 
-**Latest local verification (December 1, 2026):** 226 tests passed, 100% statement and branch coverage for `app`, and Ruff checks passed. Five tests run against a separate PostgreSQL test instance. GitHub-hosted verification of the latest CI changes is still pending.
+**Local verification (December 1, 2026):** 226 tests passed, 100% statement and branch coverage for `app`, and Ruff checks passed. Five tests ran against a separate PostgreSQL test instance. **GitHub CI (December 29, 2026):** the merged PostgreSQL TLS verification change passed Ruff, the SQLite/PostgreSQL test suite, and coverage checks.
 
 ## Contents
 
@@ -553,7 +553,7 @@ Ruff settings are defined in `ruff.toml`. Authentication, permissions, filtering
 
 The current workflow also starts an isolated **PostgreSQL 16 service** on port `55432` and sets `RUN_POSTGRES_TESTS=1`, so CI is configured to run the same five PostgreSQL integration tests as the local setup. The credentials in the workflow are only for that temporary test service.
 
-**CI status:** The earlier GitHub Actions workflow passed for the previous repository revision. The PostgreSQL-enabled changes described here have passed locally but have **not yet been pushed and verified in GitHub Actions**. Check the [Actions tab](https://github.com/yarendmr/taskflow-api/actions) for the current result once those changes are published.
+**CI status (2026-12-29):** GitHub Actions completed successfully for the main-branch merge commit `de86b231081c5ea6c02b426d105dfe0aeb67a4e3`, including Ruff and SQLite/PostgreSQL tests with coverage. See [Actions](https://github.com/yarendmr/taskflow-api/actions). A green CI result is not proof that a new release has been deployed.
 
 ## Database Design and Migrations
 
@@ -695,13 +695,15 @@ Files such as `__init__.py`, local `.env`, generated caches, and individual migr
 
 ## Limitations and Roadmap
 
-TaskFlow is a learning and portfolio backend, not a production-ready hosted service. That distinction matters especially for deployment security and multi-instance behavior.
+TaskFlow is a publicly hosted learning and portfolio backend, **not a fully production-hardened service**. The frontend is deployed at https://taskflow-web-yaren.onrender.com and the backend at https://taskflow-api-yaren.onrender.com. On 2026-12-29 the user manually verified live login, project/task creation and editing, dashboard updates, persisted data after reload, deletion, and logout/re-login.
+
+**Deployment verification outstanding (2026-12-29):** The TLS certificate verification change merged as [PR #1](https://github.com/yarendmr/taskflow-api/pull/1) passed GitHub Actions, but Render's most recent reported live backend deploy was still from prior commit `376d4114bc5eb3dd7b884f6ca0d4e5b5fa915d2b`. Confirm the new TLS behavior in Render and repeat smoke tests before claiming the latest security change is live. Track completion in [issue #2](https://github.com/yarendmr/taskflow-api/issues/2). This distinction matters especially for deployment security and multi-instance behavior.
 
 **Implemented:** JWT auth and role checks; ownership-protected CRUD; filtering, statistics and paginated counts; PostgreSQL migrations and composite indexes; database-backed integration tests; Docker development setup; request logging and health checks; rate limiting; Ruff and CI configuration.
 
 **Worth improving next:**
 
-- Verify the PostgreSQL-enabled workflow after publishing the new CI configuration.
+- Verify Render deployment and database connectivity for the merged PostgreSQL TLS certificate verification update; see [issue #2](https://github.com/yarendmr/taskflow-api/issues/2).
 - Review the remaining Starlette/HTTPX compatibility warning.
 - Add a reviewed administrator-provisioning workflow and production secret management.
 - Document HTTPS, trusted proxy behavior, and deployment safeguards; evaluate HSTS and CSP for the eventual deployment.
